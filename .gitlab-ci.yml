@@ -15,10 +15,6 @@ include:
       - "jobs/container-build.yaml"
       - "jobs/lint-commit-messages.yaml"
       - "jobs/lint-pre-commit.yaml"
-  - project: "univention/infrastructure/docker-services"
-    ref: "master"
-    file:
-      - "dind.yml"
 
 stages:
   - "prepare"
@@ -367,12 +363,16 @@ distroless-push:
           "docker://${CI_REGISTRY_IMAGE}/${image}:${RELEASE_VERSION}"
       done
 
-# Builds a derived image the way a service would and runs it, so a package
-# dropped from a manifest fails here rather than in a consuming project.
-distroless-python-smoke-test:
-  extends: ".dind"
+# Docker-outside-of-Docker: the job drives the Docker daemon of its runner VM
+# through the mounted socket. The dood runners start every job on a fresh VM.
+.distroless-smoke-test:
   stage: "test"
-  image: "${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/docker:24.0.9@sha256:9b17a9f25adf17b88d0a013b4f00160754adf4b07ccbe9986664a49886c2c98e"
+  tags:
+    - "dood"
+  # The host daemon is Docker 29 and needs API 1.44 or newer; keep this client close to it.
+  image: "${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/docker:29.9.3-cli@sha256:2357639ad1ea7d0194134bf3292622fd4e562483966ed674e5d7c945b5f3b28d"
+  variables:
+    DOCKER_HOST: "unix:///var/run/docker.sock"
   needs:
     - "distroless-build"
   rules:
@@ -380,9 +380,14 @@ distroless-python-smoke-test:
     - changes:
         - "distroless/**/*"
   before_script:
-    # let the client negotiate the API version with the daemon
+    # An inherited DOCKER_API_VERSION=1.39 pins the client below what the daemon accepts.
     - "unset DOCKER_API_VERSION"
     - "docker version"
+
+# Builds a derived image the way a service would and runs it, so a package
+# dropped from a manifest fails here rather than in a consuming project.
+distroless-python-smoke-test:
+  extends: ".distroless-smoke-test"
   script:
     - |
       set -eu
@@ -399,23 +404,13 @@ distroless-python-smoke-test:
         docker run --rm "smoke-${CI_JOB_ID}${variant}"
       done
   after_script:
+    - "unset DOCKER_API_VERSION"
     - "docker rmi -f $(docker images -q 'smoke-*') || true"
 
 # Serves a file from a derived image with a read-only root filesystem, the way
 # the charts run it.
 distroless-nginx-smoke-test:
-  extends: ".dind"
-  stage: "test"
-  image: "${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/docker:24.0.9@sha256:9b17a9f25adf17b88d0a013b4f00160754adf4b07ccbe9986664a49886c2c98e"
-  needs:
-    - "distroless-build"
-  rules:
-    - if: "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
-    - changes:
-        - "distroless/**/*"
-  before_script:
-    - "unset DOCKER_API_VERSION"
-    - "docker version"
+  extends: ".distroless-smoke-test"
   script:
     - |
       set -eu
@@ -424,13 +419,17 @@ distroless-nginx-smoke-test:
       docker tag "$(docker image inspect --format '{{.Id}}' "$tag")" "$base"
       docker build --build-arg "BASE_IMAGE=${base}" \
         -t "smoke-${CI_JOB_ID}-nginx" -f distroless/tests/Dockerfile.smoke-nginx distroless/tests
-      docker run -d --name "smoke-${CI_JOB_ID}-nginx" -p 8080:8080 --read-only \
+      docker run -d --name "smoke-${CI_JOB_ID}-nginx" --read-only \
         --tmpfs /run:mode=1777 --tmpfs /var/lib/nginx:mode=1777 "smoke-${CI_JOB_ID}-nginx"
       sleep 2
-      wget -S -O - http://docker:8080/smoke.css 2>&1 | tee response.txt
+      # The container runs beside the job, not inside it, so fetch through its
+      # network namespace with the job image the daemon already holds.
+      docker run --rm --network "container:smoke-${CI_JOB_ID}-nginx" --entrypoint wget \
+        "${CI_JOB_IMAGE}" -S -O - http://127.0.0.1:8080/smoke.css 2>&1 | tee response.txt
       grep -q "Content-Type: text/css" response.txt
       grep -q "color: green" response.txt
   after_script:
+    - "unset DOCKER_API_VERSION"
     - "docker logs smoke-${CI_JOB_ID}-nginx || true"
     - "docker rm -f smoke-${CI_JOB_ID}-nginx || true"
     - "docker rmi -f $(docker images -q 'smoke-*') || true"
