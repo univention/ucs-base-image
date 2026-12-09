@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.2](https://git.knut.univention.de/univention/dev/projects/ucs-base-image/compare/v0.25.1...v0.25.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **renovate:** apply build versioning to ucs-distroless-nginx ([f95b854](https://git.knut.univention.de/univention/dev/projects/ucs-base-image/commit/f95b854dbee6963b5611c92235a58130ba477134)), closes [univention/dev/internal/team-nubus#1692](https://git.knut.univention.de/univention/dev/internal/team-nubus/issues/1692)
+
 ## [0.25.1](https://git.knut.univention.de/univention/dev/projects/ucs-base-image/compare/v0.25.0...v0.25.1) (2026-11-02)
 
 
