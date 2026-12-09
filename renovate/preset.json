@@ -4,6 +4,7 @@
       "matchPackageNames": [
         "gitregistry.knut.univention.de/univention/dev/projects/ucs-base-image/ucs-base",
         "gitregistry.knut.univention.de/univention/dev/projects/ucs-base-image/ucs-base-python",
+        "gitregistry.knut.univention.de/univention/dev/projects/ucs-base-image/ucs-distroless-nginx",
         "gitregistry.knut.univention.de/univention/dev/projects/ucs-base-image/ucs-distroless-python",
         "gitregistry.knut.univention.de/univention/dev/projects/ucs-base-image/ucs-distroless-python-ldap",
         "gitregistry.knut.univention.de/univention/dev/projects/ucs-base-image/ucs-distroless-python-shell"
